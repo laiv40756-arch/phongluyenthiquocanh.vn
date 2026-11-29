@@ -170,7 +170,7 @@
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
       <!-- Left: Brand & Active User -->
       <div class="flex items-center gap-3 min-w-0">
-        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-900 to-indigo-800 text-white flex items-center justify-center font-extrabold text-sm shadow-sm shrink-0">
+        <div id="header-room-logo-wrap" class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-900 to-indigo-800 text-white flex items-center justify-center font-extrabold text-sm shadow-sm shrink-0 overflow-hidden">
           QA
         </div>
         <div class="min-w-0">
@@ -287,6 +287,23 @@
   <!-- VIEW 1: TRAINING ROOM HUB (KHO ĐỀ THI & BXH)              -->
   <!-- ========================================================= -->
   <section id="view-hub" class="view-animate max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- Custom Room Cover Banner (Shown when Teacher adds a Room Banner image) -->
+    <div id="room-hero-banner-wrap" class="hidden relative rounded-3xl overflow-hidden border border-slate-200 shadow-md bg-slate-900">
+      <img id="room-hero-banner-img" src="" alt="Ảnh bìa Phòng Luyện Quốc Anh" class="w-full h-40 sm:h-56 object-cover max-w-full" />
+      <div class="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-900/20 to-transparent flex items-end justify-between p-5">
+        <div class="text-white">
+          <span class="px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full bg-white/20 backdrop-blur border border-white/25">
+            Phòng Luyện Trực Tuyến
+          </span>
+          <h2 id="room-hero-banner-title" class="text-lg sm:text-2xl font-extrabold mt-1 drop-shadow">
+            SIÊU PHÒNG LUYỆN QUỐC ANH
+          </h2>
+        </div>
+        <button id="btn-hero-change-media" type="button" class="hidden px-3 py-1.5 rounded-xl bg-white/90 hover:bg-white text-slate-900 text-xs font-bold shadow transition">
+          🖼️ Đổi ảnh phòng
+        </button>
+      </div>
+    </div>
     <!-- Admin-only KPI Strip -->
     <div id="hub-admin-kpi-strip" class="hidden grid grid-cols-2 lg:grid-cols-4 gap-4">
       <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex items-center justify-between">
@@ -334,7 +351,7 @@
         <div class="flex items-center gap-2 flex-wrap">
           <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"></span>
           <h3 class="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wide">
-            ⚡ Trung Tâm Đồng Bộ Đa Thiết Bị — Đang Kết Nối (<span id="live-sessions-count">0</span> Thiết Bị)
+            ⚡ Thí Sinh Đã Đăng Nhập Thi — <span id="live-sessions-exam-label" class="text-blue-800">Chọn đề để xem</span> (<span id="live-sessions-count">0</span>)
           </h3>
           <span id="live-taking-pill" class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-blue-50 text-blue-800 border border-blue-200">
             Đang làm: 0
@@ -367,6 +384,9 @@
             <p class="text-xs text-slate-500">Toán • Vật Lý • Hóa Học — Bấm vào đề để làm bài hoặc bấm "Xem BXH" để xem xếp hạng riêng</p>
           </div>
           <div class="flex items-center gap-2 flex-wrap">
+            <button id="btn-open-room-media-modal" type="button" class="hidden px-3 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold shadow-sm transition">
+              🖼️ Ảnh Phòng Luyện
+            </button>
             <button id="btn-import-exam-modal" type="button" class="hidden px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-sm transition">
               📄 Tạo Đề Từ File
             </button>
@@ -1480,6 +1500,51 @@
     </div>
   </div>
 
+  <!-- Room Media / Images Customization Modal (Admin Only) -->
+  <div id="room-media-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
+    <div class="modal-animate bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-auto">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div class="flex items-center gap-2">
+          <span class="w-8 h-8 rounded-xl bg-purple-100 text-purple-800 flex items-center justify-center font-bold">🖼️</span>
+          <h3 class="text-base sm:text-lg font-extrabold text-slate-900">Hình Ảnh Phòng Luyện</h3>
+        </div>
+        <button id="btn-close-room-media" type="button" class="text-slate-400 hover:text-slate-600 p-1">✕</button>
+      </div>
+
+      <div class="space-y-4">
+        <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <label for="inp-room-banner-file" class="text-xs font-extrabold text-slate-800">1. Ảnh bìa (Banner) Phòng Luyện</label>
+            <button id="btn-clear-room-banner" type="button" class="text-[11px] font-bold text-rose-600 hover:underline">Xóa ảnh bìa</button>
+          </div>
+          <input id="inp-room-banner-file" type="file" accept="image/*" class="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-purple-700 file:text-white hover:file:bg-purple-800" />
+          <div id="preview-room-banner-wrap" class="hidden rounded-xl overflow-hidden border border-slate-200">
+            <img id="preview-room-banner-img" src="" alt="Xem trước ảnh bìa" class="w-full h-32 object-cover max-w-full" />
+          </div>
+        </div>
+
+        <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <label for="inp-room-logo-file" class="text-xs font-extrabold text-slate-800">2. Logo / Ảnh đại diện Phòng Luyện</label>
+            <button id="btn-clear-room-logo" type="button" class="text-[11px] font-bold text-rose-600 hover:underline">Xóa logo</button>
+          </div>
+          <input id="inp-room-logo-file" type="file" accept="image/*" class="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-indigo-700 file:text-white hover:file:bg-indigo-800" />
+          <div id="preview-room-logo-wrap" class="hidden flex items-center gap-3">
+            <img id="preview-room-logo-img" src="" alt="Xem trước logo" class="w-14 h-14 rounded-2xl object-cover border border-slate-300" />
+            <span class="text-xs text-slate-500">Logo sẽ hiển thị trên thanh tiêu đề &amp; cổng đăng nhập.</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button id="btn-cancel-room-media" type="button" class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-300 text-slate-700">Đóng</button>
+        <button id="btn-save-room-media" type="button" class="px-4 py-2 text-xs font-bold rounded-xl bg-purple-700 hover:bg-purple-800 text-white shadow-sm transition">
+          💾 Lưu &amp; Đồng Bộ Ảnh Phòng
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div id="toast-box" class="fixed bottom-4 right-4 z-50 hidden bg-slate-900 text-white text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl shadow-lg"></div>
 
@@ -2116,6 +2181,7 @@
       broadcastLeaderboardExamId: "",
       latestSubmissionEvent: null,
       activeSessions: {},
+      roomMedia: { bannerDataUrl: "", logoDataUrl: "" },
       currentUser: {
         name: "",
         sbd: "",
@@ -2292,7 +2358,8 @@
         examsModifiedAt: state.examsModifiedAt || 0,
         broadcastLeaderboardExamId: state.broadcastLeaderboardExamId || "",
         latestSubmissionEvent: state.latestSubmissionEvent || null,
-        activeSessions: state.activeSessions || {}
+        activeSessions: state.activeSessions || {},
+        roomMedia: state.roomMedia || { bannerDataUrl: "", logoDataUrl: "" }
       };
     }
 
@@ -2322,7 +2389,7 @@
         if (isQuestionAnswered(q)) answeredCount++;
       });
       const totalQ = (ex.questions || []).length || 1;
-      const key = (state.currentUser.sbd || state.currentUser.name).toLowerCase();
+      const key = `${ex.examId}::${(state.currentUser.sbd || state.currentUser.name).toLowerCase()}`;
       if (!state.activeSessions) state.activeSessions = {};
       state.activeSessions[key] = {
         sbd: state.currentUser.sbd || key,
@@ -2347,7 +2414,47 @@
       const searchInp = document.getElementById("live-session-search");
       if (!grid || !countEl) return;
 
-      const allList = Object.values(state.activeSessions || {}).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      const selectedExamId = state.selectedHubLbExamId || "";
+      const examLabelEl = document.getElementById("live-sessions-exam-label");
+      const selectedEx = selectedExamId ? state.exams.find((e) => e.examId === selectedExamId) : null;
+
+      if (!selectedEx) {
+        if (examLabelEl) examLabelEl.textContent = "Chọn đề để xem";
+        countEl.textContent = "0";
+        if (takingPill) takingPill.textContent = "Đang làm: 0";
+        if (submittedPill) submittedPill.textContent = "Đã nộp: 0";
+        grid.innerHTML = `<div class="col-span-full text-xs text-slate-400 py-2 text-center">Bấm <strong>"Xem BXH"</strong> ở từng đề bên dưới để xem danh sách thí sinh đã đăng nhập thi riêng của đề đó.</div>`;
+        return;
+      }
+      if (examLabelEl) examLabelEl.textContent = selectedEx.title;
+
+      // Combine live sessions of THIS exam + saved leaderboard participants of THIS exam
+      const mergedMap = new Map();
+      (selectedEx.leaderboard || []).forEach((lbItem) => {
+        if (!lbItem || !lbItem.sbd) return;
+        const k = lbItem.sbd.toLowerCase();
+        mergedMap.set(k, {
+          sbd: lbItem.sbd,
+          name: lbItem.name,
+          examId: selectedEx.examId,
+          examTitle: selectedEx.title,
+          answered: (selectedEx.questions || []).length,
+          totalQ: (selectedEx.questions || []).length || 1,
+          status: "submitted",
+          score: lbItem.total,
+          updatedAt: lbItem.submittedAt || Date.now()
+        });
+      });
+      Object.values(state.activeSessions || {}).forEach((sess) => {
+        if (!sess || sess.examId !== selectedEx.examId) return;
+        const k = (sess.sbd || sess.name || "").toLowerCase();
+        const existing = mergedMap.get(k);
+        if (!existing || (sess.updatedAt || 0) >= (existing.updatedAt || 0)) {
+          mergedMap.set(k, sess);
+        }
+      });
+
+      const allList = Array.from(mergedMap.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
       countEl.textContent = String(allList.length);
 
       let takingCount = 0;
@@ -2591,6 +2698,13 @@
       if (payload.activeSessions) {
         state.activeSessions = mergeActiveSessions(state.activeSessions, payload.activeSessions);
       }
+      if (payload.roomMedia && typeof payload.roomMedia === "object") {
+        state.roomMedia = {
+          bannerDataUrl: payload.roomMedia.bannerDataUrl || "",
+          logoDataUrl: payload.roomMedia.logoDataUrl || ""
+        };
+        applyRoomMediaUI();
+      }
 
       if (payload.broadcastLeaderboardExamId !== undefined) {
         state.broadcastLeaderboardExamId = payload.broadcastLeaderboardExamId || "";
@@ -2678,11 +2792,8 @@
 
       renderLiveSessionsMonitor();
 
-      if (triggerLiveSubmissionPopup) {
-        const ev = state.latestSubmissionEvent;
-        showToast(`🎉 ${ev.studentName} vừa nộp bài "${ev.examTitle}" đạt ${Number(ev.score).toFixed(2).replace(".", ",")}đ (Hạng #${ev.rank})!`);
-        renderBroadcastLeaderboardModal(true);
-      } else {
+      // Silent BXH update: score appears directly on the exam's BXH without broadcasting a notification to everyone
+      if (state.broadcastLeaderboardExamId) {
         renderBroadcastLeaderboardModal(false);
       }
       return true;
@@ -2769,7 +2880,7 @@
         if (pendingLivePopupEvent) {
           const ev = pendingLivePopupEvent;
           pendingLivePopupEvent = null;
-          showToast(`🎉 ${ev.studentName} vừa nộp bài "${ev.examTitle}" đạt ${Number(ev.score).toFixed(2).replace(".", ",")}đ!`);
+          // Silent BXH update: no disruptive toast or popup to other participants
           if (state.broadcastLeaderboardExamId === ev.examId) {
             renderBroadcastLeaderboardModal(true);
           }
@@ -2795,15 +2906,14 @@
         const rankIdx = ex.leaderboard.findIndex((item) => item.sbd.toLowerCase() === pkt.entry.sbd.toLowerCase());
         pkt.event.rank = rankIdx >= 0 ? rankIdx + 1 : pkt.event.rank;
         state.latestSubmissionEvent = pkt.event;
-        state.broadcastLeaderboardExamId = ex.examId;
-        isNewSub = true;
+        isNewSub = false;
       }
       scheduleBatchedUIRefresh(isNewSub);
     }
 
     function handleIncomingStudentSessionPacket(sess) {
       if (!sess || !sess.sbd) return;
-      const key = sess.sbd.toLowerCase();
+      const key = sess.examId ? `${sess.examId}::${sess.sbd.toLowerCase()}` : sess.sbd.toLowerCase();
       if (!state.activeSessions) state.activeSessions = {};
       const existing = state.activeSessions[key];
       if (!existing || (sess.updatedAt || 0) >= (existing.updatedAt || 0)) {
@@ -2852,7 +2962,8 @@
         examsModifiedAt: state.examsModifiedAt || 0,
         broadcastLeaderboardExamId: state.broadcastLeaderboardExamId || "",
         latestSubmissionEvent: state.latestSubmissionEvent || null,
-        activeSessions: state.activeSessions || {}
+        activeSessions: state.activeSessions || {},
+        roomMedia: state.roomMedia || { bannerDataUrl: "", logoDataUrl: "" }
       };
     }
 
@@ -3017,7 +3128,9 @@
     function publishShardedStudentSession() {
       if (!state.isLoggedIn || !state.currentUser.name || state.currentUser.role === "admin") return;
       connectCrossDeviceMqtt();
-      const key = (state.currentUser.sbd || state.currentUser.name).toLowerCase();
+      const ex = getActiveExam();
+      if (!ex) return;
+      const key = `${ex.examId}::${(state.currentUser.sbd || state.currentUser.name).toLowerCase()}`;
       const safeKey = encodeURIComponent(key.replace(/[^a-z0-9_-]/g, "_"));
       const sess = (state.activeSessions || {})[key];
       if (!sess) return;
@@ -3163,6 +3276,12 @@
           if (parsed.broadcastLeaderboardExamId) state.broadcastLeaderboardExamId = parsed.broadcastLeaderboardExamId;
           if (parsed.activeSessions) {
             state.activeSessions = mergeActiveSessions(state.activeSessions, parsed.activeSessions);
+          }
+          if (parsed.roomMedia && typeof parsed.roomMedia === "object") {
+            state.roomMedia = {
+              bannerDataUrl: parsed.roomMedia.bannerDataUrl || "",
+              logoDataUrl: parsed.roomMedia.logoDataUrl || ""
+            };
           }
           if (parsed.latestSubmissionEvent) {
             state.latestSubmissionEvent = parsed.latestSubmissionEvent;
@@ -3508,6 +3627,8 @@
         btnCreateExam.classList.remove("hidden");
         if (btnBroadcastLb) btnBroadcastLb.classList.remove("hidden");
         const btnImp = document.getElementById("btn-import-exam-modal"); if (btnImp) btnImp.classList.remove("hidden");
+        const btnMedia = document.getElementById("btn-open-room-media-modal"); if (btnMedia) btnMedia.classList.remove("hidden");
+        applyRoomMediaUI();
       } else {
         if (navCreator) navCreator.classList.add("hidden");
         navEditor.classList.add("hidden");
@@ -3516,6 +3637,8 @@
         btnCreateExam.classList.add("hidden");
         if (btnBroadcastLb) btnBroadcastLb.classList.add("hidden");
         const btnImp = document.getElementById("btn-import-exam-modal"); if (btnImp) btnImp.classList.add("hidden");
+        const btnMedia = document.getElementById("btn-open-room-media-modal"); if (btnMedia) btnMedia.classList.add("hidden");
+        applyRoomMediaUI();
       }
     }
 
@@ -3744,6 +3867,19 @@
         const examMaxScore = Number(ex.maxScore) || 10;
         const maxScore = examMaxScore.toFixed(2).replace(".", ",");
         const irtBadge = ex.useIRT ? `<span class="px-2 py-0.5 text-[10px] font-extrabold rounded-full bg-purple-100 text-purple-800 border border-purple-200">🧠 IRT</span>` : "";
+        const mySbdLower = (state.currentUser.sbd || "").toLowerCase();
+        const mySavedScoreEntry = mySbdLower ? (ex.leaderboard || []).find((it) => it.sbd && it.sbd.toLowerCase() === mySbdLower) : null;
+        const mySavedScoreBadge = mySavedScoreEntry
+          ? `<span class="px-2.5 py-0.5 text-[11px] font-extrabold rounded-full bg-emerald-600 text-white shadow-sm">✅ Điểm đã lưu: ${Number(mySavedScoreEntry.total).toFixed(2).replace(".", ",")}đ</span>`
+          : "";
+        // Count unique logged-in participants strictly for THIS exam
+        const examParticipantNames = new Map();
+        (ex.leaderboard || []).forEach((it) => { if (it && it.sbd) examParticipantNames.set(it.sbd.toLowerCase(), it.name); });
+        Object.values(state.activeSessions || {}).forEach((ss) => { if (ss && ss.examId === ex.examId && ss.sbd) examParticipantNames.set(ss.sbd.toLowerCase(), ss.name); });
+        const participantListArr = Array.from(examParticipantNames.values());
+        const participantsLineHtml = participantListArr.length > 0
+          ? `<div class="text-[11px] text-blue-800 bg-blue-50/70 border border-blue-100 rounded-lg px-2.5 py-1 mt-1">👥 <strong>Đã vào thi (${participantListArr.length}):</strong> ${participantListArr.slice(0, 6).join(", ")}${participantListArr.length > 6 ? ` và +${participantListArr.length - 6} người khác` : ""}</div>`
+          : "";
 
         const openTimeBadge = ex.openTime
           ? `<span class="px-2.5 py-0.5 text-[11px] font-bold rounded-full ${
@@ -3785,7 +3921,7 @@
                 <span class="px-2.5 py-0.5 text-[11px] font-bold rounded-full border ${subjBadgeColor}">
                   ${getSubjectLabel(subj)}
                 </span>
-                ${irtBadge}
+                ${irtBadge}${mySavedScoreBadge}
                 <span class="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-amber-50 text-amber-800 border border-amber-200">
                   ⏱ ${ex.durationMinutes} phút
                 </span>
@@ -3801,6 +3937,7 @@
               <p class="text-xs text-slate-500">
                 ${p1Count} câu 4 lựa chọn • ${p2Count} câu Đúng/Sai • ${p3Count} câu Trả lời ngắn
               </p>
+              ${participantsLineHtml}
             </div>
 
             <div class="flex sm:flex-col gap-2 shrink-0">
@@ -3838,7 +3975,8 @@
             lbSel.value = ex.examId;
           }
           renderHubLeaderboard(ex.examId);
-          showToast(`Đang xem BXH riêng của: "${ex.title}"`);
+          renderLiveSessionsMonitor();
+          showToast(`Đang xem BXH & thí sinh riêng của: "${ex.title}"`);
         });
 
         if (isAdmin) {
@@ -4366,6 +4504,13 @@
           stemEl.innerHTML = q.stem;
           card.appendChild(stemEl);
 
+          if (q.imageUrl) {
+            const imgWrap = document.createElement("div");
+            imgWrap.className = "rounded-xl overflow-hidden border border-slate-200 bg-slate-50 p-2 flex justify-center";
+            imgWrap.innerHTML = `<img src="${q.imageUrl}" alt="Hình minh họa Câu ${q.id}" class="max-h-72 max-w-full h-auto rounded-lg object-contain" />`;
+            card.appendChild(imgWrap);
+          }
+
           if (q.part === 1) {
             const optsGrid = document.createElement("div");
             optsGrid.className = "grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1";
@@ -4768,6 +4913,13 @@
             <label class="block text-xs font-bold text-slate-700 mb-1">Nội dung đề bài:</label>
             <textarea rows="2" class="inp-q-stem w-full text-xs sm:text-sm p-2.5 rounded-xl border border-slate-300">${q.stem}</textarea>
           </div>
+          <div class="flex flex-wrap items-center gap-2.5 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+            <label class="text-[11px] font-bold text-purple-800 cursor-pointer px-2.5 py-1 rounded-lg bg-purple-100 hover:bg-purple-200 transition">
+              🖼️ Thêm ảnh minh họa
+              <input type="file" accept="image/*" class="inp-q-img-file hidden" />
+            </label>
+            ${q.imageUrl ? `<img src="${q.imageUrl}" alt="Ảnh câu ${q.id}" class="h-14 rounded-lg border border-slate-300 object-contain" /><button type="button" class="btn-del-q-img text-[11px] font-bold text-rose-600 hover:underline">Xóa ảnh</button>` : `<span class="text-[11px] text-slate-400">Chưa có hình minh họa</span>`}
+          </div>
           ${answerControlHtml}
           <div>
             <label class="block text-xs font-bold text-amber-900 mb-1">💡 Hướng dẫn giải chi tiết (hỗ trợ công thức $...$):</label>
@@ -4822,6 +4974,27 @@
           showToast(`Đã lưu & đồng bộ Câu ${q.id} tới mọi thiết bị!`);
         });
 
+        const qImgInp = card.querySelector(".inp-q-img-file");
+        if (qImgInp) {
+          qImgInp.addEventListener("change", async (ev) => {
+            const f = ev.target.files && ev.target.files[0];
+            if (!f) return;
+            q.imageUrl = await compressImageFileToDataUrl(f, 900, 0.78);
+            if (state.activeExamId === ex.examId) syncActiveExamIntoWorkspace(false);
+            saveAndSyncAllDevices(true);
+            renderEditorView();
+            showToast(`🖼️ Đã thêm hình ảnh cho Câu ${q.id}!`);
+          });
+        }
+        const delQImgBtn = card.querySelector(".btn-del-q-img");
+        if (delQImgBtn) {
+          delQImgBtn.addEventListener("click", () => {
+            q.imageUrl = "";
+            if (state.activeExamId === ex.examId) syncActiveExamIntoWorkspace(false);
+            saveAndSyncAllDevices(true);
+            renderEditorView();
+          });
+        }
         card.querySelector(".btn-delete-q").addEventListener("click", () => {
           openDeleteQuestionModal(ex.examId, q.id);
         });
@@ -4985,6 +5158,61 @@
       return normalizeExamQuestions(out);
     }
 
+    function compressImageFileToDataUrl(file, maxWidth = 1200, quality = 0.8) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            const scale = Math.min(1, maxWidth / Math.max(1, img.width));
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            try {
+              resolve(canvas.toDataURL("image/jpeg", quality));
+            } catch (e) {
+              resolve(String(ev.target.result || ""));
+            }
+          };
+          img.onerror = () => resolve(String(ev.target.result || ""));
+          img.src = String(ev.target.result || "");
+        };
+        reader.onerror = () => resolve("");
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function applyRoomMediaUI() {
+      const media = state.roomMedia || { bannerDataUrl: "", logoDataUrl: "" };
+      const bannerWrap = document.getElementById("room-hero-banner-wrap");
+      const bannerImg = document.getElementById("room-hero-banner-img");
+      const heroChangeBtn = document.getElementById("btn-hero-change-media");
+      const logoWrap = document.getElementById("header-room-logo-wrap");
+
+      if (bannerWrap && bannerImg) {
+        if (media.bannerDataUrl) {
+          bannerImg.src = media.bannerDataUrl;
+          bannerWrap.classList.remove("hidden");
+        } else {
+          bannerImg.src = "";
+          bannerWrap.classList.add("hidden");
+        }
+      }
+      if (heroChangeBtn) {
+        if (state.currentUser.role === "admin") heroChangeBtn.classList.remove("hidden");
+        else heroChangeBtn.classList.add("hidden");
+      }
+      if (logoWrap) {
+        if (media.logoDataUrl) {
+          logoWrap.innerHTML = `<img src="${media.logoDataUrl}" alt="Logo" class="w-full h-full object-cover" />`;
+        } else {
+          logoWrap.textContent = "QA";
+        }
+      }
+    }
+
     function initFreshCreatorDraft(subject = "toan", templateMode = "22") {
       let qs = [];
       if (templateMode === "22") qs = buildStandardTemplateQuestions(12, 4, 6, subject);
@@ -5114,12 +5342,35 @@
             <button type="button" class="c-del-q px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition">🗑️ Xóa câu</button>
           </div>
           <textarea rows="2" class="c-q-stem w-full text-xs sm:text-sm p-2 rounded-xl border border-slate-300">${q.stem}</textarea>
+          <div class="flex flex-wrap items-center gap-2 bg-slate-50 p-2 rounded-xl border border-slate-200">
+            <label class="text-[11px] font-bold text-purple-800 cursor-pointer px-2.5 py-1 rounded-lg bg-purple-100 hover:bg-purple-200 transition">
+              🖼️ Thêm ảnh cho câu này
+              <input type="file" accept="image/*" class="c-q-img-file hidden" />
+            </label>
+            ${q.imageUrl ? `<img src="${q.imageUrl}" alt="Ảnh câu ${q.id}" class="h-12 rounded border border-slate-300 object-contain" /><button type="button" class="c-del-q-img text-[11px] font-bold text-rose-600 hover:underline">Xóa ảnh</button>` : `<span class="text-[11px] text-slate-400">Tùy chọn</span>`}
+          </div>
           ${ansHtml}
         `;
 
         card.querySelector(".c-q-stem").addEventListener("input", (e) => { q.stem = e.target.value; });
         card.querySelector(".c-q-pts").addEventListener("input", (e) => { const v = Number(e.target.value); if (!isNaN(v) && v >= 0) q.points = v; });
         card.querySelector(".c-q-irt").addEventListener("input", (e) => { const v = Number(e.target.value); if (!isNaN(v)) q.irtDifficulty = Math.max(-3, Math.min(3, v)); });
+        const cImgInp = card.querySelector(".c-q-img-file");
+        if (cImgInp) {
+          cImgInp.addEventListener("change", async (ev) => {
+            const f = ev.target.files && ev.target.files[0];
+            if (!f) return;
+            q.imageUrl = await compressImageFileToDataUrl(f, 900, 0.78);
+            renderCreatorView();
+          });
+        }
+        const cDelImg = card.querySelector(".c-del-q-img");
+        if (cDelImg) {
+          cDelImg.addEventListener("click", () => {
+            q.imageUrl = "";
+            renderCreatorView();
+          });
+        }
         card.querySelector(".c-del-q").addEventListener("click", () => {
           d.questions.splice(idx, 1);
           renderCreatorView();
@@ -5390,6 +5641,7 @@
         const selectedId = e.target.value;
         state.selectedHubLbExamId = selectedId;
         renderHubLeaderboard(selectedId);
+        renderLiveSessionsMonitor();
         if (state.currentUser.role === "admin" && state.broadcastLeaderboardExamId) {
           state.broadcastLeaderboardExamId = selectedId;
           saveAndSyncAllDevices(false);
@@ -5784,6 +6036,81 @@ Câu 3: Tính khối lượng muối thu được khi cho 2,7g Al tác dụng h�
       document.getElementById("btn-create-exam-modal").addEventListener("click", openCreateExamModal);
       document.getElementById("btn-hub-open-create-exam").addEventListener("click", openCreateExamModal);
       document.getElementById("btn-editor-new-exam").addEventListener("click", openCreateExamModal);
+      // Room Media Customization Modal wiring
+      const roomMediaModal = document.getElementById("room-media-modal");
+      let tempRoomMedia = { bannerDataUrl: "", logoDataUrl: "" };
+
+      function syncRoomMediaPreviews() {
+        const bWrap = document.getElementById("preview-room-banner-wrap");
+        const bImg = document.getElementById("preview-room-banner-img");
+        const lWrap = document.getElementById("preview-room-logo-wrap");
+        const lImg = document.getElementById("preview-room-logo-img");
+        if (tempRoomMedia.bannerDataUrl) {
+          bImg.src = tempRoomMedia.bannerDataUrl;
+          bWrap.classList.remove("hidden");
+        } else {
+          bImg.src = "";
+          bWrap.classList.add("hidden");
+        }
+        if (tempRoomMedia.logoDataUrl) {
+          lImg.src = tempRoomMedia.logoDataUrl;
+          lWrap.classList.remove("hidden");
+        } else {
+          lImg.src = "";
+          lWrap.classList.add("hidden");
+        }
+      }
+
+      const openRoomMediaModal = () => {
+        if (state.currentUser.role !== "admin") return;
+        tempRoomMedia = {
+          bannerDataUrl: (state.roomMedia && state.roomMedia.bannerDataUrl) || "",
+          logoDataUrl: (state.roomMedia && state.roomMedia.logoDataUrl) || ""
+        };
+        document.getElementById("inp-room-banner-file").value = "";
+        document.getElementById("inp-room-logo-file").value = "";
+        syncRoomMediaPreviews();
+        roomMediaModal.classList.remove("hidden");
+        roomMediaModal.classList.add("flex");
+      };
+      const closeRoomMediaModal = () => {
+        roomMediaModal.classList.add("hidden");
+        roomMediaModal.classList.remove("flex");
+      };
+
+      document.getElementById("btn-open-room-media-modal").addEventListener("click", openRoomMediaModal);
+      document.getElementById("btn-hero-change-media").addEventListener("click", openRoomMediaModal);
+      document.getElementById("btn-close-room-media").addEventListener("click", closeRoomMediaModal);
+      document.getElementById("btn-cancel-room-media").addEventListener("click", closeRoomMediaModal);
+
+      document.getElementById("inp-room-banner-file").addEventListener("change", async (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        tempRoomMedia.bannerDataUrl = await compressImageFileToDataUrl(f, 1280, 0.78);
+        syncRoomMediaPreviews();
+      });
+      document.getElementById("inp-room-logo-file").addEventListener("change", async (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        tempRoomMedia.logoDataUrl = await compressImageFileToDataUrl(f, 256, 0.85);
+        syncRoomMediaPreviews();
+      });
+      document.getElementById("btn-clear-room-banner").addEventListener("click", () => {
+        tempRoomMedia.bannerDataUrl = "";
+        syncRoomMediaPreviews();
+      });
+      document.getElementById("btn-clear-room-logo").addEventListener("click", () => {
+        tempRoomMedia.logoDataUrl = "";
+        syncRoomMediaPreviews();
+      });
+      document.getElementById("btn-save-room-media").addEventListener("click", () => {
+        state.roomMedia = { ...tempRoomMedia };
+        applyRoomMediaUI();
+        saveAndSyncAllDevices(true);
+        closeRoomMediaModal();
+        showToast("🖼️ Đã lưu & đồng bộ hình ảnh Phòng Luyện!");
+      });
+
       // IRT Guide Modal wiring
       const irtGuideModal = document.getElementById("irt-guide-modal");
       const openIrtGuide = () => {
@@ -6281,6 +6608,7 @@ Câu 3: Tính khối lượng muối thu được khi cho 2,7g Al tác dụng h�
         applyDirectLinkLoginUI();
         if (!state.syncBlobId) pushCloudSync();
       });
+      applyRoomMediaUI();
       updateRoleUI();
       renderHubView();
       renderBroadcastLeaderboardModal();
