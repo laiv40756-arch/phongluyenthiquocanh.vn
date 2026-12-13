@@ -219,8 +219,8 @@
               <polyline points="12 6 12 12 16 14"></polyline>
             </svg>
             <span id="timer-display" class="font-mono font-bold text-sm text-slate-800">90:00</span>
-            <button id="btn-toggle-timer" type="button" class="text-[11px] font-medium px-2 py-0.5 rounded bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition">
-              Tạm dừng
+            <button id="btn-toggle-timer" type="button" disabled title="Thời gian làm bài đã được khóa, không thể tạm dừng" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-800 cursor-not-allowed select-none opacity-90">
+              🔒 Khóa tạm dừng
             </button>
           </div>
 
@@ -2010,7 +2010,14 @@
         if (!examId || !entry || !entry.sbd) return;
         const uid = `${examId}::${String(entry.sbd).toLowerCase()}`;
         const record = { uid, examId, entry: JSON.parse(JSON.stringify(entry)), savedAt: Date.now() };
-        // 1. Save to IndexedDB (unlimited capacity for thousands of participants)
+        // 1. Mirror to localStorage archive SYNCHRONOUSLY FIRST so closing/reloading immediately after submit never loses data
+        try {
+          const raw = localStorage.getItem(SUBMISSIONS_ARCHIVE_KEY);
+          const map = raw ? JSON.parse(raw) : {};
+          map[uid] = record;
+          localStorage.setItem(SUBMISSIONS_ARCHIVE_KEY, JSON.stringify(map));
+        } catch (e) {}
+        // 2. Also save to IndexedDB (unlimited capacity for thousands of participants)
         const db = await this.open();
         if (db) {
           try {
@@ -2018,13 +2025,6 @@
             tx.objectStore("submissions").put(record);
           } catch (e) {}
         }
-        // 2. Also mirror to localStorage archive for instant synchronous reads on reload
-        try {
-          const raw = localStorage.getItem(SUBMISSIONS_ARCHIVE_KEY);
-          const map = raw ? JSON.parse(raw) : {};
-          map[uid] = record;
-          localStorage.setItem(SUBMISSIONS_ARCHIVE_KEY, JSON.stringify(map));
-        } catch (e) {}
       },
       async saveExamsBatch(examsList) {
         const db = await this.open();
@@ -2169,6 +2169,8 @@
       activePart: "all",
       activeChapter: "all",
       secondsLeft: 90 * 60,
+      examStartedAt: 0,
+      examEndsAt: 0,
       timerPaused: true,
       isLoggedIn: false,
       isDirectLinkMode: false,
@@ -2235,21 +2237,74 @@
       } catch (e) { return null; }
     }
 
-    function saveExamDraftToDevice() {
-      if (!state.isLoggedIn || state.currentUser.role === "admin") return;
+    function makeDeterministicSbd(fullName) {
+      const clean = (fullName || "thi_sinh")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "")
+        .trim() || "thisinh";
+      let hash = 2166136261;
+      for (let i = 0; i < clean.length; i++) {
+        hash ^= clean.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+      }
+      const code = String(Math.abs(hash) % 100000).padStart(5, "0");
+      return `HS-${code}`;
+    }
+
+    function formatClockDisplay(sec) {
+      const totalSec = Math.max(0, Math.round(Number(sec) || 0));
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      if (h > 0) {
+        return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+      }
+      return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    }
+
+    function syncWallClockRemaining() {
+      const ex = getActiveExam();
+      const durSec = Math.max(60, Math.round((Number(ex && ex.durationMinutes) || 40) * 60));
+      if (!state.examEndsAt || state.examEndsAt <= 0) {
+        if (!state.examStartedAt || state.examStartedAt <= 0) {
+          const rem = Math.max(0, Math.min(durSec, Math.round(Number(state.secondsLeft) || durSec)));
+          state.examStartedAt = Date.now() - (durSec - rem) * 1000;
+          state.examEndsAt = state.examStartedAt + durSec * 1000;
+        } else {
+          state.examEndsAt = state.examStartedAt + durSec * 1000;
+        }
+      }
+      state.secondsLeft = Math.max(0, Math.min(durSec, Math.ceil((state.examEndsAt - Date.now()) / 1000)));
+      const el = document.getElementById("timer-display");
+      if (el) el.textContent = formatClockDisplay(state.secondsLeft);
+      return state.secondsLeft;
+    }
+
+    function saveExamDraftToDevice(forceSave = false) {
+      if (!state.isLoggedIn || !state.currentUser || !state.currentUser.name) return;
       const ex = getActiveExam();
       if (!ex) return;
-      if (state.activeView !== "exam" && !state.submitted) return;
+      if (!forceSave && state.activeView !== "exam" && !state.submitted) return;
+      const mySbd = (state.currentUser.sbd || "").toLowerCase();
+      const myEntry = state.submitted && mySbd
+        ? (ex.leaderboard || []).find((item) => item.sbd && item.sbd.toLowerCase() === mySbd)
+        : null;
       ExamPersistenceDB.saveDraftSync({
         examId: ex.examId,
-        sbd: state.currentUser.sbd || "device_user",
+        sbd: state.currentUser.sbd || makeDeterministicSbd(state.currentUser.name),
         name: state.currentUser.name || "Thí sinh",
-        mcAnswers: state.mcAnswers,
-        tfAnswers: state.tfAnswers,
-        saAnswers: state.saAnswers,
-        flagged: state.flagged,
-        secondsLeft: state.secondsLeft,
-        submitted: state.submitted,
+        role: state.currentUser.role || "student",
+        mcAnswers: JSON.parse(JSON.stringify(state.mcAnswers || {})),
+        tfAnswers: JSON.parse(JSON.stringify(state.tfAnswers || {})),
+        saAnswers: JSON.parse(JSON.stringify(state.saAnswers || {})),
+        flagged: JSON.parse(JSON.stringify(state.flagged || {})),
+        secondsLeft: Math.max(0, Math.round(Number(state.secondsLeft) || 0)),
+        examStartedAt: state.examStartedAt || 0,
+        examEndsAt: state.examEndsAt || 0,
+        submitted: !!state.submitted,
+        submittedEntry: myEntry ? JSON.parse(JSON.stringify(myEntry)) : null,
         savedAt: Date.now()
       });
     }
@@ -2266,18 +2321,28 @@
       state.saAnswers = JSON.parse(JSON.stringify(draft.saAnswers || {}));
       state.flagged = JSON.parse(JSON.stringify(draft.flagged || {}));
 
+      const durSec = Math.max(60, Math.round((Number(ex.durationMinutes) || 40) * 60));
+
       if (draft.submitted) {
         // Restore submitted state cleanly without re-creating duplicate submission
         state.submitted = true;
         state.timerPaused = true;
         state.showAllSolutions = true;
-        state.secondsLeft = Math.max(0, Number(draft.secondsLeft) || 0);
-        const mins = String(Math.floor(state.secondsLeft / 60)).padStart(2, "0");
-        const secs = String(state.secondsLeft % 60).padStart(2, "0");
-        document.getElementById("timer-display").textContent = `${mins}:${secs}`;
+        state.examStartedAt = Number(draft.examStartedAt) || 0;
+        state.examEndsAt = Number(draft.examEndsAt) || 0;
+        state.secondsLeft = Math.max(0, Math.round(Number(draft.secondsLeft) || 0));
+        document.getElementById("timer-display").textContent = formatClockDisplay(state.secondsLeft);
+
         const mySbd = (state.currentUser.sbd || draft.sbd || "").toLowerCase();
+        // Ensure submitted entry is present on leaderboard even if remote sync tried to drop it
+        if (draft.submittedEntry && draft.submittedEntry.sbd) {
+          ex.leaderboard = mergeLeaderboards(ex.leaderboard, [draft.submittedEntry], ex, false);
+          state.leaderboard = ex.leaderboard;
+          ExamPersistenceDB.putSubmission(ex.examId, draft.submittedEntry);
+        }
         const myEntry = ex.leaderboard.find((item) => item.sbd && item.sbd.toLowerCase() === mySbd);
         const myRank = ex.leaderboard.findIndex((item) => item.sbd && item.sbd.toLowerCase() === mySbd) + 1;
+        const scored = computeExamScoreWithOptionalIRT(ex, state.mcAnswers, state.tfAnswers, state.saAnswers);
         if (myEntry) {
           document.getElementById("score-banner").classList.remove("hidden");
           document.getElementById("result-headline").textContent = `${myEntry.name} — Điểm: ${myEntry.total.toFixed(2).replace(".", ",")}đ`;
@@ -2286,8 +2351,10 @@
           document.getElementById("score-part1").textContent = `${myEntry.p1.toFixed(2).replace(".", ",")}đ`;
           document.getElementById("score-part2").textContent = `${myEntry.p2.toFixed(2).replace(".", ",")}đ`;
           document.getElementById("score-part3").textContent = `${myEntry.p3.toFixed(2).replace(".", ",")}đ`;
-          renderPostExamAnalyticsCharts(ex, scored, state.mcAnswers, state.tfAnswers, state.saAnswers);
-      renderLeaderboardTable();
+          try {
+            renderPostExamAnalyticsCharts(ex, scored, state.mcAnswers, state.tfAnswers, state.saAnswers);
+          } catch (e) {}
+          renderLeaderboardTable();
         }
         document.getElementById("lock-solutions-badge").classList.add("hidden");
         document.getElementById("btn-toggle-all-solutions").classList.remove("hidden");
@@ -2298,21 +2365,29 @@
         return true;
       }
 
-      // Restore in-progress exam with elapsed wall-clock adjustment
-      const elapsedSec = Math.max(0, Math.floor((Date.now() - (draft.savedAt || Date.now())) / 1000));
-      state.secondsLeft = Math.max(0, (Number(draft.secondsLeft) || ex.durationMinutes * 60) - elapsedSec);
-      const mins = String(Math.floor(state.secondsLeft / 60)).padStart(2, "0");
-      const secs = String(state.secondsLeft % 60).padStart(2, "0");
-      document.getElementById("timer-display").textContent = `${mins}:${secs}`;
+      // Restore in-progress exam using exact wall-clock timestamps (no drift, no reset)
+      if (draft.examStartedAt && draft.examEndsAt && draft.examEndsAt > draft.examStartedAt) {
+        state.examStartedAt = Number(draft.examStartedAt);
+        state.examEndsAt = Number(draft.examEndsAt);
+      } else {
+        const elapsedSinceSave = Math.max(0, Math.floor((Date.now() - (draft.savedAt || Date.now())) / 1000));
+        const savedRem = draft.secondsLeft !== undefined ? Math.max(0, Math.round(Number(draft.secondsLeft))) : durSec;
+        const remNow = Math.max(0, Math.min(durSec, savedRem - elapsedSinceSave));
+        state.examEndsAt = Date.now() + remNow * 1000;
+        state.examStartedAt = state.examEndsAt - durSec * 1000;
+      }
+      syncWallClockRemaining();
 
       if (autoEnterExamView) {
         switchMainView("exam");
+        saveExamDraftToDevice(true);
+        persistUserSession();
         if (isExamExpired(ex) || state.secondsLeft <= 0) {
           gradeAndShowResults("Hết giờ trong lúc thoát trang — hệ thống tự động thu bài & lưu kết quả");
         } else {
           let ansCnt = 0;
           state.questions.forEach((q) => { if (isQuestionAnswered(q)) ansCnt++; });
-          showToast(`🔄 Đã khôi phục tiến trình làm bài (${ansCnt}/${state.questions.length} câu • còn ${mins}:${secs})!`);
+          showToast(`🔄 Đã khôi phục tiến trình làm bài (${ansCnt}/${state.questions.length} câu • còn ${formatClockDisplay(state.secondsLeft)})!`);
         }
       }
       return true;
@@ -2509,30 +2584,39 @@
       });
     }
 
-    function mergeLeaderboards(localLb, remoteLb, questions) {
+    function mergeLeaderboards(localLb, remoteLb, examOrQuestions, shouldRegrade = false) {
       const map = new Map();
       (Array.isArray(localLb) ? localLb : []).forEach((entry) => {
-        if (entry && entry.sbd) map.set(entry.sbd.toLowerCase(), JSON.parse(JSON.stringify(entry)));
+        if (entry && entry.sbd) map.set(String(entry.sbd).toLowerCase(), JSON.parse(JSON.stringify(entry)));
       });
       (Array.isArray(remoteLb) ? remoteLb : []).forEach((entry) => {
         if (!entry || !entry.sbd) return;
-        const key = entry.sbd.toLowerCase();
+        const key = String(entry.sbd).toLowerCase();
         const existing = map.get(key);
-        if (!existing || (entry.submittedAt || 0) >= (existing.submittedAt || 0)) {
+        if (!existing || (entry.submittedAt || 0) > (existing.submittedAt || 0)) {
           map.set(key, JSON.parse(JSON.stringify(entry)));
         }
       });
       const merged = Array.from(map.values());
       const mySbd = (state.currentUser.sbd || "").toLowerCase();
       merged.forEach((entry) => {
-        entry.isCurrent = mySbd && entry.sbd.toLowerCase() === mySbd;
-        if (entry.rawAnswers && Array.isArray(questions)) {
-          const fakeEx = typeof questions === "object" && !Array.isArray(questions) ? questions : { questions, maxScore: 10, useIRT: false };
-          const res = computeExamScoreWithOptionalIRT(fakeEx, entry.rawAnswers.mc, entry.rawAnswers.tf, entry.rawAnswers.sa);
-          entry.p1 = res.p1;
-          entry.p2 = res.p2;
-          entry.p3 = res.p3;
-          entry.total = res.total;
+        entry.isCurrent = !!(mySbd && entry.sbd && String(entry.sbd).toLowerCase() === mySbd);
+        entry.total = Number(entry.total) || 0;
+        entry.p1 = Number(entry.p1) || 0;
+        entry.p2 = Number(entry.p2) || 0;
+        entry.p3 = Number(entry.p3) || 0;
+        entry.timeSeconds = Math.max(1, Math.round(Number(entry.timeSeconds) || 1));
+        if (shouldRegrade && entry.rawAnswers && examOrQuestions) {
+          const exObj = Array.isArray(examOrQuestions)
+            ? { questions: examOrQuestions, maxScore: 10, useIRT: false }
+            : examOrQuestions;
+          if (Array.isArray(exObj.questions) && exObj.questions.length > 0) {
+            const res = computeExamScoreWithOptionalIRT(exObj, entry.rawAnswers.mc, entry.rawAnswers.tf, entry.rawAnswers.sa);
+            entry.p1 = res.p1;
+            entry.p2 = res.p2;
+            entry.p3 = res.p3;
+            entry.total = res.total;
+          }
         }
       });
       merged.sort((a, b) => {
@@ -2540,6 +2624,26 @@
         return a.timeSeconds - b.timeSeconds;
       });
       return merged;
+    }
+
+    function mergeArchivedSubmissionsIntoExams() {
+      let mergedAny = false;
+      try {
+        const subRaw = localStorage.getItem(SUBMISSIONS_ARCHIVE_KEY);
+        if (subRaw) {
+          const map = JSON.parse(subRaw);
+          Object.values(map).forEach((rec) => {
+            if (!rec || !rec.examId || !rec.entry) return;
+            const ex = state.exams.find((e) => e.examId === rec.examId);
+            if (ex) {
+              const beforeLen = (ex.leaderboard || []).length;
+              ex.leaderboard = mergeLeaderboards(ex.leaderboard, [rec.entry], ex, false);
+              if (ex.leaderboard.length !== beforeLen) mergedAny = true;
+            }
+          });
+        }
+      } catch (e) {}
+      return mergedAny;
     }
 
     function renderBroadcastLeaderboardModal(forceOpenForEvent = false) {
@@ -2688,11 +2792,13 @@
           copy.leaderboard = mergeLeaderboards(
             copy.leaderboard,
             otherEx ? otherEx.leaderboard : [],
-            copy.questions
+            copy,
+            false
           );
           return copy;
         });
         state.examsModifiedAt = Math.max(remoteExamsModified, localExamsModified);
+        mergeArchivedSubmissionsIntoExams();
       }
 
       if (payload.activeSessions) {
@@ -2802,6 +2908,7 @@
     const DEVICE_CLIENT_ID = "qa_" + Math.random().toString(36).slice(2, 10) + "_" + Date.now().toString(36);
     let mqttClients = [];
     let currentSubscribedTopic = "";
+    let pendingSubmissionPackets = [];
 
     function getCleanRoomCode() {
       return (state.syncRoomCode || "PHONG-QUOC-ANH").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "_");
@@ -2895,7 +3002,7 @@
       const ex = state.exams.find((e) => e.examId === pkt.examId);
       if (!ex) return;
       ExamPersistenceDB.putSubmission(pkt.examId, pkt.entry);
-      ex.leaderboard = mergeLeaderboards(ex.leaderboard, [pkt.entry], ex.questions);
+      ex.leaderboard = mergeLeaderboards(ex.leaderboard, [pkt.entry], ex, false);
       if (state.activeExamId === ex.examId) {
         state.leaderboard = ex.leaderboard;
       }
@@ -2942,7 +3049,12 @@
         return {
           examId: ex.examId,
           title: ex.title,
+          subject: ex.subject || "toan",
+          description: ex.description || "",
           durationMinutes: ex.durationMinutes,
+          maxScore: ex.maxScore !== undefined ? ex.maxScore : 10,
+          useIRT: !!ex.useIRT,
+          useAdaptiveScoring: !!ex.useAdaptiveScoring,
           openTime: ex.openTime || "",
           deadline: ex.deadline || "",
           questions: compactQuestions,
@@ -3035,6 +3147,14 @@
             client.subscribe([configTopic, subWildcard, sessWildcard, reqTopic], { qos: 1 }, (err) => {
               if (!err) {
                 client.publish(reqTopic, JSON.stringify({ requester: DEVICE_CLIENT_ID, ts: Date.now() }), { qos: 0, retain: false });
+                // Flush any queued student submissions that occurred before MQTT connected
+                if (pendingSubmissionPackets.length > 0) {
+                  pendingSubmissionPackets.forEach((p) => {
+                    try {
+                      client.publish(p.topic, p.pkt, { qos: 1, retain: true });
+                    } catch (e) {}
+                  });
+                }
               }
             });
           });
@@ -3115,13 +3235,19 @@
         event: subEvent,
         ts: Date.now()
       });
+      let sentAny = false;
       mqttClients.forEach((client) => {
         try {
           if (client && client.connected) {
             client.publish(subTopic, pkt, { qos: 1, retain: true });
+            sentAny = true;
           }
         } catch (e) {}
       });
+      if (!sentAny) {
+        pendingSubmissionPackets.push({ topic: subTopic, pkt });
+        if (pendingSubmissionPackets.length > 30) pendingSubmissionPackets.shift();
+      }
     }
 
     // Publish a lightweight per-student live progress shard (Retained on sess/<studentKey>)
@@ -3290,17 +3416,7 @@
         }
       } catch (e) {}
       // Synchronously merge any archived submissions from localStorage backup immediately
-      try {
-        const subRaw = localStorage.getItem(SUBMISSIONS_ARCHIVE_KEY);
-        if (subRaw) {
-          const map = JSON.parse(subRaw);
-          Object.values(map).forEach((rec) => {
-            if (!rec || !rec.examId || !rec.entry) return;
-            const ex = state.exams.find((e) => e.examId === rec.examId);
-            if (ex) ex.leaderboard = mergeLeaderboards(ex.leaderboard, [rec.entry], ex.questions);
-          });
-        }
-      } catch (e) {}
+      mergeArchivedSubmissionsIntoExams();
     }
 
     async function hydrateFromIndexedDB() {
@@ -3310,25 +3426,43 @@
           applySyncedPayload(savedPortal);
         }
         const idbExams = await ExamPersistenceDB.getAllExams();
-        if (Array.isArray(idbExams) && idbExams.length > state.exams.length) {
+        if (Array.isArray(idbExams) && idbExams.length > 0) {
           const exMap = new Map();
           state.exams.forEach((e) => exMap.set(e.examId, e));
-          idbExams.forEach((e) => { if (e && e.examId && !exMap.has(e.examId)) exMap.set(e.examId, e); });
+          idbExams.forEach((e) => {
+            if (e && e.examId) {
+              if (!exMap.has(e.examId)) {
+                exMap.set(e.examId, e);
+              } else {
+                const existing = exMap.get(e.examId);
+                existing.leaderboard = mergeLeaderboards(existing.leaderboard, e.leaderboard || [], existing, false);
+              }
+            }
+          });
           state.exams = Array.from(exMap.values());
         }
+        let mergedAny = mergeArchivedSubmissionsIntoExams();
         const allSubs = await ExamPersistenceDB.getAllSubmissions();
-        let mergedAny = false;
         allSubs.forEach((rec) => {
           if (!rec || !rec.examId || !rec.entry) return;
           const ex = state.exams.find((e) => e.examId === rec.examId);
           if (ex) {
             const beforeLen = ex.leaderboard.length;
-            ex.leaderboard = mergeLeaderboards(ex.leaderboard, [rec.entry], ex.questions);
+            ex.leaderboard = mergeLeaderboards(ex.leaderboard, [rec.entry], ex, false);
             if (ex.leaderboard.length !== beforeLen) mergedAny = true;
           }
         });
+        // If user had an active unsubmitted draft whose exam was just loaded from IndexedDB, restore it now
+        if (state.isLoggedIn && state.activeView !== "exam") {
+          const pendingDraft = ExamPersistenceDB.getDraftSync(state.activeExamId, state.currentUser.sbd);
+          if (pendingDraft && !pendingDraft.submitted && state.exams.some((e) => e.examId === pendingDraft.examId)) {
+            restoreExamFromDraft(pendingDraft, true);
+            return;
+          }
+        }
         if (mergedAny) {
           if (state.activeView === "hub") renderHubView();
+          else if (state.activeView === "start") renderStartExamView();
           else if (state.activeView === "exam" && state.submitted) renderLeaderboardTable();
         }
       } catch (e) {}
@@ -3402,9 +3536,11 @@
         state.flagged = {};
         state.submitted = false;
         state.showAllSolutions = false;
-        state.secondsLeft = ex.durationMinutes * 60;
-        const mins = String(ex.durationMinutes).padStart(2, "0");
-        document.getElementById("timer-display").textContent = `${mins}:00`;
+        const durSec = Math.max(60, Math.round((Number(ex.durationMinutes) || 40) * 60));
+        state.secondsLeft = durSec;
+        state.examStartedAt = 0;
+        state.examEndsAt = 0;
+        document.getElementById("timer-display").textContent = formatClockDisplay(durSec);
         document.getElementById("lock-solutions-badge").classList.remove("hidden");
         document.getElementById("btn-toggle-all-solutions").classList.add("hidden");
         document.getElementById("score-banner").classList.add("hidden");
@@ -3438,9 +3574,14 @@
     }
 
     function formatDuration(sec) {
-      const m = String(Math.floor(sec / 60)).padStart(2, "0");
-      const s = String(sec % 60).padStart(2, "0");
-      return `${m}p ${s}s`;
+      const totalSec = Math.max(0, Math.round(Number(sec) || 0));
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      if (h > 0) {
+        return `${String(h).padStart(2, "0")}g ${String(m).padStart(2, "0")}p ${String(s).padStart(2, "0")}s`;
+      }
+      return `${String(m).padStart(2, "0")}p ${String(s).padStart(2, "0")}s`;
     }
 
     function copyTextSafe(text, successMsg) {
@@ -3684,12 +3825,21 @@
       const subToolbar = document.getElementById("exam-subtoolbar");
       const headerExamControls = document.getElementById("header-exam-controls");
 
+      if (state.activeView === "exam" && viewName !== "exam" && !state.submitted) {
+        saveExamDraftToDevice(true);
+      }
+
       if (viewName === "exam") {
         subToolbar.classList.remove("hidden");
         headerExamControls.classList.remove("hidden");
+        const pauseBtn = document.getElementById("btn-toggle-timer");
+        if (pauseBtn) {
+          pauseBtn.disabled = true;
+          pauseBtn.textContent = "🔒 Khóa tạm dừng";
+        }
         if (state.isLoggedIn && !state.submitted) {
           state.timerPaused = false;
-          document.getElementById("btn-toggle-timer").textContent = "Tạm dừng";
+          syncWallClockRemaining();
         }
         renderAllExamView();
       } else {
@@ -3697,6 +3847,7 @@
         headerExamControls.classList.add("hidden");
         state.timerPaused = true;
       }
+      persistUserSession();
 
       if (viewName === "hub") {
         document.getElementById("active-exam-header-title").textContent = "SIÊU PHÒNG LUYỆN QUỐC ANH";
@@ -3751,12 +3902,16 @@
           else if (q.part === 2 && tf[q.id] && Object.keys(tf[q.id]).length > 0) ansCnt++;
           else if (q.part === 3 && (sa[q.id] || "").trim().length > 0) ansCnt++;
         });
-        const elapsed = Math.max(0, Math.floor((Date.now() - (draft.savedAt || Date.now())) / 1000));
-        const rem = Math.max(0, (Number(draft.secondsLeft) || ex.durationMinutes * 60) - elapsed);
-        const mm = String(Math.floor(rem / 60)).padStart(2, "0");
-        const ss = String(rem % 60).padStart(2, "0");
+        const durSec = Math.max(60, Math.round((Number(ex.durationMinutes) || 40) * 60));
+        let rem = durSec;
+        if (draft.examEndsAt && draft.examEndsAt > 0) {
+          rem = Math.max(0, Math.min(durSec, Math.ceil((Number(draft.examEndsAt) - Date.now()) / 1000)));
+        } else {
+          const elapsed = Math.max(0, Math.floor((Date.now() - (draft.savedAt || Date.now())) / 1000));
+          rem = Math.max(0, Math.min(durSec, (Number(draft.secondsLeft) || durSec) - elapsed));
+        }
         document.getElementById("start-exam-resume-detail").textContent =
-          `Bạn đã làm ${ansCnt}/${ex.questions.length} câu • Thời gian còn lại: ${mm}:${ss}. Bấm bên dưới để làm tiếp!`;
+          `Bạn đã làm ${ansCnt}/${ex.questions.length} câu • Thời gian còn lại: ${formatClockDisplay(rem)}. Bấm bên dưới để làm tiếp!`;
       } else {
         submittedBanner.classList.add("hidden");
         resumeBanner.classList.add("hidden");
@@ -4368,13 +4523,15 @@
       document.getElementById("stat-percent").textContent = `${pct}%`;
       document.getElementById("progress-bar-fill").style.width = `${pct}%`;
 
-      if (state.isLoggedIn && state.activeView === "exam" && !state.submitted && state.currentUser.role !== "admin") {
-        saveExamDraftToDevice();
-        const prevAnswered = state._lastSyncedAnsweredCount;
-        if (prevAnswered !== answeredCount) {
-          state._lastSyncedAnsweredCount = answeredCount;
-          updateMyLiveSession("taking");
-          saveAndSyncAllDevices(false);
+      if (state.isLoggedIn && state.activeView === "exam" && !state.submitted) {
+        saveExamDraftToDevice(true);
+        if (state.currentUser.role !== "admin") {
+          const prevAnswered = state._lastSyncedAnsweredCount;
+          if (prevAnswered !== answeredCount) {
+            state._lastSyncedAnsweredCount = answeredCount;
+            updateMyLiveSession("taking");
+            saveAndSyncAllDevices(false);
+          }
         }
       }
 
@@ -4699,8 +4856,18 @@
       const scored = computeExamScoreWithOptionalIRT(ex, state.mcAnswers, state.tfAnswers, state.saAnswers);
       const p1 = scored.p1, p2 = scored.p2, p3 = scored.p3, total = scored.total;
       const studentName = state.currentUser.name || "Thí sinh";
-      const sbd = state.currentUser.sbd || `HS-${Date.now().toString().slice(-4)}`;
-      const timeSpent = Math.max(1, ex.durationMinutes * 60 - state.secondsLeft);
+      const sbd = state.currentUser.sbd || makeDeterministicSbd(studentName);
+      state.currentUser.sbd = sbd;
+      const maxDurationSec = Math.max(60, Math.round((Number(ex.durationMinutes) || 40) * 60));
+      let rawElapsed = 1;
+      if (state.examStartedAt && state.examStartedAt > 0) {
+        rawElapsed = Math.round((Date.now() - state.examStartedAt) / 1000);
+      } else {
+        rawElapsed = Math.round(maxDurationSec - (Number(state.secondsLeft) || 0));
+      }
+      const timeSpent = Math.max(1, Math.min(maxDurationSec, rawElapsed));
+      state.secondsLeft = Math.max(0, maxDurationSec - timeSpent);
+      document.getElementById("timer-display").textContent = formatClockDisplay(state.secondsLeft);
 
       ex.leaderboard.forEach((item) => { item.isCurrent = false; });
       const existingIdx = ex.leaderboard.findIndex((item) => item.sbd.toLowerCase() === sbd.toLowerCase());
@@ -4748,9 +4915,12 @@
         timestamp: Date.now()
       };
       // Keep BXH strictly isolated per exam (do not hijack other exams' BXH views)
-      // Permanently store submission in unlimited IndexedDB + localStorage archive + mark device draft as submitted
+      // Auto-select this exam's BXH in Hub so returning to Hub immediately displays the student's saved result
+      state.selectedHubLbExamId = ex.examId;
+      // Permanently store submission in localStorage archive (sync) + IndexedDB + mark device draft as submitted
       ExamPersistenceDB.putSubmission(ex.examId, entry);
-      saveExamDraftToDevice();
+      saveExamDraftToDevice(true);
+      persistUserSession();
       publishShardedStudentSubmission(ex.examId, entry, state.latestSubmissionEvent);
       saveAndSyncAllDevices(false);
       document.getElementById("score-banner").classList.remove("hidden");
@@ -4768,6 +4938,9 @@
         ? `θ = ${scored.theta.toFixed(2)} • Max ${Number(ex.maxScore) || 10}đ`
         : `Chuẩn • Max ${Number(ex.maxScore) || 10}đ`;
 
+      try {
+        renderPostExamAnalyticsCharts(ex, scored, state.mcAnswers, state.tfAnswers, state.saAnswers);
+      } catch (e) {}
       renderLeaderboardTable();
 
       document.getElementById("lock-solutions-badge").classList.add("hidden");
@@ -5093,13 +5266,10 @@
           gradeAndShowResults("Đã hết hạn thu bài — hệ thống tự động thu bài");
           return;
         }
-        if (state.secondsLeft > 0) {
-          state.secondsLeft--;
-          const mins = String(Math.floor(state.secondsLeft / 60)).padStart(2, "0");
-          const secs = String(state.secondsLeft % 60).padStart(2, "0");
-          document.getElementById("timer-display").textContent = `${mins}:${secs}`;
-          if (state.secondsLeft % 2 === 0) {
-            saveExamDraftToDevice();
+        const rem = syncWallClockRemaining();
+        if (rem > 0) {
+          if (rem % 2 === 0) {
+            saveExamDraftToDevice(true);
           }
         } else {
           gradeAndShowResults("Hết giờ làm bài");
@@ -5523,7 +5693,7 @@
         }
         const fullName = nameInput.value.trim();
         const role = roleSelect.value;
-        const sbd = sbdInput.value.trim() || `HS-${Date.now().toString().slice(-4)}`;
+        const sbd = sbdInput.value.trim() || makeDeterministicSbd(fullName);
         const tPass = teacherPassInput.value.trim();
 
         if (!fullName) {
@@ -5561,11 +5731,18 @@
           showToast(`Đăng nhập Giáo viên: ${fullName}`);
         } else if (directExamFromHash) {
           state.activeExamId = directExamFromHash.examId;
-          syncActiveExamIntoWorkspace(true);
-          updateMyLiveSession("ready");
-          saveAndSyncAllDevices(false);
-          switchMainView("start");
-          showToast(`⚡ Đã kết nối siêu đồng bộ vào "${directExamFromHash.title}"!`);
+          const existingDraft = ExamPersistenceDB.getDraftSync(directExamFromHash.examId, sbd);
+          if (existingDraft && !existingDraft.submitted) {
+            restoreExamFromDraft(existingDraft, true);
+            updateMyLiveSession("taking");
+            saveAndSyncAllDevices(false);
+          } else {
+            syncActiveExamIntoWorkspace(true);
+            updateMyLiveSession("ready");
+            saveAndSyncAllDevices(false);
+            switchMainView("start");
+            showToast(`⚡ Đã kết nối siêu đồng bộ vào "${directExamFromHash.title}"!`);
+          }
         } else {
           updateMyLiveSession("ready");
           saveAndSyncAllDevices(false);
@@ -5575,7 +5752,10 @@
       });
 
       document.getElementById("btn-switch-student").addEventListener("click", () => {
-        state.timerPaused = true;
+        if (state.activeView === "exam" && !state.submitted) {
+          saveExamDraftToDevice(true);
+          persistUserSession();
+        }
         loginGate.classList.remove("hidden");
         loginGate.classList.add("flex");
       });
@@ -5602,13 +5782,17 @@
         }
         ExamPersistenceDB.clearDraftSync(ex.examId, state.currentUser.sbd);
         syncActiveExamIntoWorkspace(true);
+        const durSec = Math.max(60, Math.round((Number(ex.durationMinutes) || 40) * 60));
+        state.examStartedAt = Date.now();
+        state.examEndsAt = state.examStartedAt + durSec * 1000;
+        state.secondsLeft = durSec;
         state._lastSyncedAnsweredCount = 0;
         switchMainView("exam");
-        saveExamDraftToDevice();
+        saveExamDraftToDevice(true);
         persistUserSession();
         updateMyLiveSession("taking");
         saveAndSyncAllDevices(false);
-        showToast(`Bắt đầu tính giờ làm bài (${ex.durationMinutes} phút)!`);
+        showToast(`Bắt đầu tính giờ làm bài (${ex.durationMinutes} phút • đã khóa tạm dừng)!`);
       });
 
       document.getElementById("btn-view-saved-submission").addEventListener("click", () => {
@@ -6487,10 +6671,10 @@ Câu 3: Tính khối lượng muối thu được khi cho 2,7g Al tác dụng h�
         });
       });
 
-      document.getElementById("btn-toggle-timer").addEventListener("click", (e) => {
+      document.getElementById("btn-toggle-timer").addEventListener("click", () => {
         if (state.submitted) return;
-        state.timerPaused = !state.timerPaused;
-        e.currentTarget.textContent = state.timerPaused ? "Tiếp tục" : "Tạm dừng";
+        state.timerPaused = false;
+        showToast("🔒 Đã khóa chức năng tạm dừng thời gian trong lúc làm bài!");
       });
 
       document.getElementById("btn-shuffle").addEventListener("click", () => {
@@ -6546,25 +6730,40 @@ Câu 3: Tính khối lượng muối thu được khi cho 2,7g Al tác dụng h�
         }
         ExamPersistenceDB.clearDraftSync(ex.examId, state.currentUser.sbd);
         syncActiveExamIntoWorkspace(true);
+        const durSec = Math.max(60, Math.round((Number(ex.durationMinutes) || 40) * 60));
+        state.examStartedAt = Date.now();
+        state.examEndsAt = state.examStartedAt + durSec * 1000;
+        state.secondsLeft = durSec;
         state.timerPaused = false;
-        document.getElementById("btn-toggle-timer").textContent = "Tạm dừng";
+        const pauseBtn = document.getElementById("btn-toggle-timer");
+        if (pauseBtn) {
+          pauseBtn.disabled = true;
+          pauseBtn.textContent = "🔒 Khóa tạm dừng";
+        }
+        saveExamDraftToDevice(true);
+        persistUserSession();
         renderAllExamView();
         showToast("Đã làm mới bài thi!");
       });
 
-      // Flush draft synchronously before browser tab closes or switches away
+      // Flush draft synchronously before browser tab closes or switches away, and resync wall-clock on return
       window.addEventListener("beforeunload", () => {
-        saveExamDraftToDevice();
+        saveExamDraftToDevice(true);
         persistUserSession();
       });
       window.addEventListener("pagehide", () => {
-        saveExamDraftToDevice();
+        saveExamDraftToDevice(true);
         persistUserSession();
       });
       document.addEventListener("visibilitychange", () => {
         if (document.hidden) {
-          saveExamDraftToDevice();
+          saveExamDraftToDevice(true);
           persistUserSession();
+        } else if (state.activeView === "exam" && !state.submitted && state.isLoggedIn) {
+          const rem = syncWallClockRemaining();
+          if (rem <= 0) {
+            gradeAndShowResults("Hết giờ làm bài");
+          }
         }
       });
 
@@ -6587,9 +6786,9 @@ Câu 3: Tính khối lượng muối thu được khi cho 2,7g Al tác dụng h�
           loginGate.classList.remove("flex");
           updateRoleUI();
 
-          if (state.currentUser.role !== "admin" && latestDraft && !latestDraft.submitted) {
+          if (latestDraft && !latestDraft.submitted) {
             restoreExamFromDraft(latestDraft, true);
-          } else if (state.currentUser.role !== "admin" && latestDraft && latestDraft.submitted && savedSess.activeView === "exam") {
+          } else if (latestDraft && latestDraft.submitted && savedSess.activeView === "exam") {
             restoreExamFromDraft(latestDraft, true);
           } else if (directExamFromHash && state.currentUser.role !== "admin") {
             state.activeExamId = directExamFromHash.examId;
